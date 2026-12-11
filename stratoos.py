@@ -374,7 +374,7 @@ def sincronizza_varianti_prodotto(articolo, product_id, token):
         if ch.get("ean13"):
             children_esistenti[str(ch.get("ean13")).strip()] = ch.get("id")
 
-    usa_colore = _modello_ha_piu_colori(articolo)
+    usa_colore = True
     group_taglia_id = _gestisci_gruppo_attributi(token, "Taglia")
     group_colore_id = (
         _gestisci_gruppo_attributi(token, "Colore") if usa_colore else None
@@ -563,7 +563,7 @@ def aggiorna_giacenza_stratoos(barcode, codice_modello, nuova_giacenza):
 
             variante = VarianteArticolo.query.filter_by(barcode=chiave_barcode).first()
             if variante and variante.articolo:
-                usa_colore = _modello_ha_piu_colori(variante.articolo)
+                usa_colore = True
                 ref_attesa = (
                     _costruisci_ref_variante(variante.articolo, variante, usa_colore)
                     .strip()
