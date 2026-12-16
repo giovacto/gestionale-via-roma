@@ -48,6 +48,8 @@ class Vendita(db.Model):
     data_vendita = db.Column(db.DateTime, default=db.func.now())
     importo_totale_incassato = db.Column(db.Float, nullable=False)
     importo_totale_guadagnato = db.Column(db.Float, nullable=False)
+    canale = db.Column(db.String(30), nullable=False, default="Negozio")
+    riferimento_ordine = db.Column(db.String(100), nullable=True)
     dettagli = db.relationship("DettaglioVendita", backref="vendita", lazy=True)
 
 

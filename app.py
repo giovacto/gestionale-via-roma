@@ -15,7 +15,7 @@ from flask import (
     jsonify,
     session,
 )
-from sqlalchemy import func
+from sqlalchemy import func, text
 
 # Import modelli database
 from database.models import (
@@ -42,8 +42,33 @@ app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
 db.init_app(app)
 
+
+def aggiorna_schema_db():
+    """Aggiunge in sicurezza le colonne canale e riferimento_ordine se mancanti."""
+    try:
+        colonne = [
+            row[1]
+            for row in db.session.execute(text("PRAGMA table_info(vendita)")).fetchall()
+        ]
+        if "canale" not in colonne:
+            db.session.execute(
+                text(
+                    "ALTER TABLE vendita ADD COLUMN canale VARCHAR(30) NOT NULL DEFAULT 'Negozio'"
+                )
+            )
+        if "riferimento_ordine" not in colonne:
+            db.session.execute(
+                text("ALTER TABLE vendita ADD COLUMN riferimento_ordine VARCHAR(100)")
+            )
+        db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        print(f"Nota aggiornamento schema DB: {e}")
+
+
 with app.app_context():
     db.create_all()
+    aggiorna_schema_db()
 
 
 def sincronizza_stratoos_async(barcode, codice_modello, nuova_giacenza):
@@ -338,8 +363,6 @@ def cerca_prodotti_cassa():
     if len(query) < 2:
         return jsonify([])
 
-    from database.models import Fornitore
-
     risultati = []
     varianti = (
         VarianteArticolo.query.join(Articolo)
@@ -388,6 +411,7 @@ def API_vendi():
         data_vendita=datetime.now(),
         importo_totale_incassato=0,
         importo_totale_guadagnato=0,
+        canale="Negozio",
     )
     db.session.add(nuova_vendita)
     db.session.flush()
@@ -499,10 +523,19 @@ def report():
     rep_vendite = 0
     rep_guadagno = 0.0
     rep_margine = 0.0
+
+    incasso_negozio = 0.0
+    pezzi_negozio = 0
+    incasso_ecommerce = 0.0
+    pezzi_ecommerce = 0
+
     dettagli_filtrati = []
 
     data_inizio = request.form.get("data_inizio") or request.args.get("data_inizio")
     data_fine = request.form.get("data_fine") or request.args.get("data_fine")
+    canale_selezionato = (
+        request.form.get("canale") or request.args.get("canale") or "Tutti"
+    )
 
     query = Vendita.query
 
@@ -513,12 +546,27 @@ def report():
         d_fine = datetime.strptime(data_fine + " 23:59:59", "%Y-%m-%d %H:%M:%S")
         query = query.filter(Vendita.data_vendita <= d_fine)
 
-    vendite_filtrate = query.order_by(Vendita.data_vendita.desc()).all()
+    vendite_periodo = query.order_by(Vendita.data_vendita.desc()).all()
 
-    for v in vendite_filtrate:
+    for v in vendite_periodo:
+        canale_v = (v.canale or "Negozio").strip()
+        pezzi_v = (
+            sum(d.quantita for d in v.dettagli) if getattr(v, "dettagli", None) else 0
+        )
+
+        if canale_v == "Ecommerce":
+            incasso_ecommerce += v.importo_totale_incassato or 0.0
+            pezzi_ecommerce += pezzi_v
+        else:
+            incasso_negozio += v.importo_totale_incassato or 0.0
+            pezzi_negozio += pezzi_v
+
+        if canale_selezionato != "Tutti" and canale_v != canale_selezionato:
+            continue
+
         rep_incasso += v.importo_totale_incassato or 0.0
         rep_guadagno += v.importo_totale_guadagnato or 0.0
-        if hasattr(v, "dettagli") and v.dettagli:
+        if getattr(v, "dettagli", None):
             for d in v.dettagli:
                 rep_vendite += d.quantita
                 dettagli_filtrati.append(d)
@@ -532,6 +580,11 @@ def report():
         rep_pezzi=rep_vendite,
         rep_guadagno=rep_guadagno,
         rep_margine=rep_margine,
+        incasso_negozio=incasso_negozio,
+        pezzi_negozio=pezzi_negozio,
+        incasso_ecommerce=incasso_ecommerce,
+        pezzi_ecommerce=pezzi_ecommerce,
+        canale_selezionato=canale_selezionato,
         dettagli=dettagli_filtrati,
         data_inizio=data_inizio or "",
         data_fine=data_fine or "",
