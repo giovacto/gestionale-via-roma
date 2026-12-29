@@ -600,3 +600,50 @@ def aggiorna_giacenza_stratoos(barcode, codice_modello, nuova_giacenza):
         return _invia_o_aggiorna_stock(
             product_id, product_child_id, nuova_giacenza, headers_auth
         )
+
+
+def aggiorna_prezzo_stratoos(codice_modello, nuovo_prezzo):
+    """Aggiorna il prezzo sia sul prodotto padre sia su tutte le sue varianti figlie su Stratoos."""
+    with _sync_lock:
+        token = ottieni_access_token()
+        if not token or not codice_modello:
+            return False
+
+        chiave_modello = str(codice_modello).strip().lower()
+        prezzo_float = float(nuovo_prezzo or 0.0)
+
+        headers_auth = {
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+        }
+        headers_json = {**headers_auth, "Content-Type": "application/json"}
+
+        mappa_prod = ottieni_mappa_prodotti_stratoos(token)
+        product_id = mappa_prod.get(chiave_modello)
+        if not product_id:
+            return False
+
+        try:
+            # 1. Aggiorna il prezzo sul prodotto padre
+            requests.put(
+                f"{BASE_URL}/syncs/{SYNC_ID}/products/{product_id}",
+                json={"price": prezzo_float},
+                headers=headers_json,
+                timeout=10,
+            )
+
+            # 2. Aggiorna il prezzo su tutte le varianti figlie (productChildren)
+            children = _ottieni_children_prodotto(product_id, headers_auth)
+            for ch in children:
+                cid = ch.get("id")
+                if cid:
+                    requests.put(
+                        f"{BASE_URL}/syncs/{SYNC_ID}/products/{product_id}/productChildren/{cid}",
+                        json={"price": prezzo_float},
+                        headers=headers_json,
+                        timeout=10,
+                    )
+            return True
+        except Exception as e:
+            logging.error(f"[STRATOOS PRICE UPDATE EXCEPTION]: {e}")
+            return False

@@ -29,7 +29,11 @@ from database.models import (
 )
 
 # Import integrazione Stratoos (Aggiornata)
-from stratoos import aggiorna_giacenza_stratoos, sincronizza_brand_stratoos
+from stratoos import (
+    aggiorna_giacenza_stratoos,
+    sincronizza_brand_stratoos,
+    aggiorna_prezzo_stratoos,
+)
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = "chiave-segreta-gestionale-via-roma"
@@ -97,6 +101,22 @@ def sincronizza_brand_async(nome_brand):
             sincronizza_brand_stratoos(nome_brand)
         except Exception as e:
             print(f"Errore sync brand Stratoos ({nome_brand}): {e}")
+
+    thread = threading.Thread(target=_sync, daemon=True)
+    thread.start()
+
+
+def sincronizza_prezzo_async(codice_modello, nuovo_prezzo):
+    """Invia immediatamente il nuovo prezzo a Stratoos in background."""
+
+    def _sync():
+        try:
+            aggiorna_prezzo_stratoos(
+                codice_modello=codice_modello,
+                nuovo_prezzo=nuovo_prezzo,
+            )
+        except Exception as e:
+            print(f"Errore sync prezzo Stratoos ({codice_modello}): {e}")
 
     thread = threading.Thread(target=_sync, daemon=True)
     thread.start()
@@ -696,6 +716,11 @@ def modifica_variante(variante_id):
         barcode=variante.barcode,
         codice_modello=articolo.codice_modello,
         nuova_giacenza=variante.giacenza,
+    )
+
+    sincronizza_prezzo_async(
+        codice_modello=articolo.codice_modello,
+        nuovo_prezzo=articolo.prezzo_listino,
     )
 
     flash("✏️ Dettagli articolo modificati con successo!", "success")
